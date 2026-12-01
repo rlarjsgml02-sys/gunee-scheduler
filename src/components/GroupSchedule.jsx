@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import moment from 'moment';
 
-export default function GroupSchedule({ myEvents, isDarkMode }) {
+export default function GroupSchedule({ isDarkMode }) {
   const [members, setMembers] = useState([
     { id: 1, name: '참여자 1', text: '가능: 13-18시\n불가능: 12/20 전체' },
     { id: 2, name: '참여자 2', text: '15시 이후 가능\n12/18 불가능' },
@@ -126,7 +126,7 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
   const calculateGroupSchedule = () => {
     const startOfMonth = currentMonth.clone().startOf('month');
     const daysInMonth = currentMonth.daysInMonth();
-    const totalPeople = members.length + 1;
+    const totalPeople = Math.max(members.length, 1);
     const monthData = {};
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -135,18 +135,7 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
       const hourlySlots = [];
 
       for (let hour = 9; hour < 22; hour++) {
-        const isMeBusy = myEvents.some((ev) => {
-          const evStart = moment(ev.start);
-          const evEnd = moment(ev.end);
-          return (
-            evStart.format('YYYY-MM-DD') === dateKey &&
-            hour >= evStart.hour() &&
-            hour < evEnd.hour()
-          );
-        });
-
         const availableNames = [];
-        if (!isMeBusy) availableNames.push('나');
 
         members.forEach((m, idx) => {
           const canAttend = checkMemberAvailability(m.text, targetDate, hour);
@@ -186,7 +175,7 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
           <div>
             <h2 className={`text-2xl font-extrabold mb-1 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>그룹 멤버 일정 입력 (최대 8명)</h2>
             <p className={`text-sm ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}>
-              한 칸 안에 '가능: 12/15 13-18시', '불가능: 화 15시 이후'처럼 동시에 적으시면 자동 분석됩니다.
+              한 칸 안에 '가능: 12/15 13-18시', '불가능: 화 15시 이후'처럼 동시에 적으시면 참여자 기준으로 자동 분석됩니다.
             </p>
           </div>
           <button onClick={addMember} className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-all shadow-md shadow-blue-600/30">
@@ -216,7 +205,7 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
       <div className={`p-6 rounded-2xl shadow-sm border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
         <div className="flex justify-between items-center mb-6">
           <h2 className={`text-2xl font-extrabold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-            {currentMonth.format('YYYY년 MM월')} 조율 결과 <span className={`text-base font-normal ml-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>(내 캘린더 자동 포함)</span>
+            {currentMonth.format('YYYY년 MM월')} 조율 결과 <span className={`text-base font-normal ml-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-400'}`}>(참여자 {members.length}명 기준)</span>
           </h2>
           <div className="flex gap-2">
             <button onClick={() => setCurrentMonth(currentMonth.clone().subtract(1, 'month'))} className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${isDarkMode ? 'bg-slate-700 hover:bg-slate-600 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}>이전달</button>
@@ -252,20 +241,21 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
                     <span className={`text-[10px] text-center mt-4 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>가능 시간 없음</span>
                   ) : (
                     daySlots.map((slot, sIdx) => {
+                      const ratio = slot.avail / slot.total;
                       const isAllAvailable = slot.avail === slot.total;
-                      const isPartialAvailable = !isAllAvailable && slot.avail >= 2;
 
                       let bgColor = isDarkMode
-                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
-                        : 'bg-sky-100 text-sky-800 border-sky-200';
-                      if (isAllAvailable) {
+                        ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                        : 'bg-red-100 text-red-800 border-red-200';
+
+                      if (ratio >= 0.7) {
                         bgColor = isDarkMode
-                          ? 'bg-green-500/20 text-green-300 border-green-500/30'
-                          : 'bg-green-100 text-green-800 border-green-200';
-                      } else if (isPartialAvailable) {
+                          ? 'bg-blue-500/25 text-blue-200 border-blue-500/40'
+                          : 'bg-blue-100 text-blue-900 border-blue-200';
+                      } else if (ratio >= 0.4) {
                         bgColor = isDarkMode
-                          ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
-                          : 'bg-yellow-100 text-yellow-800 border-yellow-200';
+                          ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                          : 'bg-sky-100 text-sky-800 border-sky-200';
                       }
 
                       return (
