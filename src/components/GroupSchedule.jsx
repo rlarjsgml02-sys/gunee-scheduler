@@ -47,6 +47,7 @@ export default function GroupSchedule({ isDarkMode }) {
     );
 
     let isAvailable = hasPositiveRule ? false : true;
+    let blockedForWholeDay = false;
 
     lines.forEach((line) => {
       const isUnavailLine = line.includes('불가능') || line.includes('불가');
@@ -81,6 +82,13 @@ export default function GroupSchedule({ isDarkMode }) {
       if (!dateMatches) return;
 
       let timeMatches = false;
+      const hasExplicitTime =
+        line.includes('전체') ||
+        line.includes('종일') ||
+        line.includes('하루종일') ||
+        /(\d{1,2})\s*시?\s*이후/.test(line) ||
+        /(\d{1,2})\s*시?\s*이전/.test(line) ||
+        /(\d{1,2})\s*시?\s*[-~]\s*(\d{1,2})\s*시?/.test(line);
 
       if (line.includes('전체') || line.includes('종일') || line.includes('하루종일')) {
         timeMatches = true;
@@ -105,8 +113,12 @@ export default function GroupSchedule({ isDarkMode }) {
         }
       }
 
-      if (!timeMatches && !afterMatch && !beforeMatch && !rangeMatch && !line.includes('전체')) {
+      if (!hasExplicitTime) {
         timeMatches = true;
+      }
+
+      if (isUnavailLine && !hasExplicitTime && (monthDateMatch || dateOnlyMatch || hasDayOfWeek)) {
+        blockedForWholeDay = true;
       }
 
       if (timeMatches) {
@@ -120,6 +132,7 @@ export default function GroupSchedule({ isDarkMode }) {
       }
     });
 
+    if (blockedForWholeDay) return false;
     return isAvailable;
   };
 
