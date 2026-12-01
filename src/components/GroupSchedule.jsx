@@ -30,33 +30,28 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
     setMembers(members.map((m) => (m.id === id ? { ...m, [field]: value } : m)));
   };
 
-  // 한 사람의 텍스트를 분석해 특정 날짜/시간에 참석 가능한지(true/false) 반환
   const checkMemberAvailability = (memberText, dateObj, hour) => {
     const lines = memberText
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
 
-    // 입력한 내용이 아예 없으면 제한 없이 참석 가능으로 간주
     if (lines.length === 0) return true;
 
     const month = dateObj.month() + 1;
     const date = dateObj.date();
     const dayOfWeekStr = ['일', '월', '화', '수', '목', '금', '토'][dateObj.day()];
 
-    // 이 사람이 '가능' 위주로 적었는지 파악
     const hasPositiveRule = lines.some(
       (l) => l.includes('가능') && !l.includes('불가능') && !l.includes('불가')
     );
 
-    // '가능' 조건이 하나라도 있으면 기본은 불가능(false), 아니면 기본은 가능(true)
     let isAvailable = hasPositiveRule ? false : true;
 
     lines.forEach((line) => {
       const isUnavailLine = line.includes('불가능') || line.includes('불가');
       const isAvailLine = line.includes('가능') && !isUnavailLine;
 
-      // 1. 날짜 조건 매칭 (예: 12/15, 15일, 월요일, 혹은 날짜 언급 없음)
       let dateMatches = false;
       const monthDateMatch = line.match(/(\d{1,2})\s*[\/.-]\s*(\d{1,2})/);
       const dateOnlyMatch = line.match(/(\d{1,2})\s*일/);
@@ -80,13 +75,11 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
           dateMatches = true;
         }
       } else {
-        // 날짜나 요일이 아예 안 적혀 있으면 매일 적용 (예: "15시 이후 가능")
         dateMatches = true;
       }
 
       if (!dateMatches) return;
 
-      // 2. 시간 조건 매칭
       let timeMatches = false;
 
       if (line.includes('전체') || line.includes('종일') || line.includes('하루종일')) {
@@ -112,25 +105,16 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
         }
       }
 
-      // 날짜만 적고 시간은 안 적은 경우 (예: "12/18 불가능", "금 가능") -> 하루 전체로 처리
-      if (
-        !timeMatches &&
-        !afterMatch &&
-        !beforeMatch &&
-        !rangeMatch &&
-        !line.includes('전체')
-      ) {
+      if (!timeMatches && !afterMatch && !beforeMatch && !rangeMatch && !line.includes('전체')) {
         timeMatches = true;
       }
 
-      // 3. 조건 충족 시 가능/불가능 상태 덮어쓰기
       if (timeMatches) {
         if (isUnavailLine) {
           isAvailable = false;
         } else if (isAvailLine) {
           isAvailable = true;
         } else {
-          // '가능/불가능' 단어가 아예 없으면 기본적으로 '불가능(일정 있음)'으로 간주
           isAvailable = false;
         }
       }
@@ -151,7 +135,6 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
       const hourlySlots = [];
 
       for (let hour = 9; hour < 22; hour++) {
-        // 내 캘린더 일정 확인
         const isMeBusy = myEvents.some((ev) => {
           const evStart = moment(ev.start);
           const evEnd = moment(ev.end);
@@ -162,22 +145,25 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
           );
         });
 
-        let unavailableCount = isMeBusy ? 1 : 0;
+        const availableNames = [];
+        if (!isMeBusy) availableNames.push('나');
 
-        // 멤버별 가능 여부 확인
-        members.forEach((m) => {
+        members.forEach((m, idx) => {
           const canAttend = checkMemberAvailability(m.text, targetDate, hour);
-          if (!canAttend) {
-            unavailableCount += 1;
+          if (canAttend) {
+            availableNames.push(m.name.trim() || `참여자 ${idx + 1}`);
           }
         });
 
-        if (unavailableCount < totalPeople) {
+        const availableCount = availableNames.length;
+
+        if (availableCount > 0) {
           hourlySlots.push({
             hour,
             timeStr: `${hour}:00~${hour + 1}:00`,
-            unavail: unavailableCount,
+            avail: availableCount,
             total: totalPeople,
+            names: availableNames,
           });
         }
       }
@@ -195,7 +181,6 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto px-2">
-      {/* 입력 영역 카드 */}
       <div className={`p-6 rounded-2xl shadow-sm border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
         <div className="flex justify-between items-center mb-6">
           <div>
@@ -228,7 +213,6 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
         </button>
       </div>
 
-      {/* 결과 영역 카드 */}
       <div className={`p-6 rounded-2xl shadow-sm border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
         <div className="flex justify-between items-center mb-6">
           <h2 className={`text-2xl font-extrabold ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
@@ -268,14 +252,32 @@ export default function GroupSchedule({ myEvents, isDarkMode }) {
                     <span className={`text-[10px] text-center mt-4 ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>가능 시간 없음</span>
                   ) : (
                     daySlots.map((slot, sIdx) => {
-                      let bgColor = isDarkMode ? 'bg-green-500/20 text-green-300 border-green-500/30' : 'bg-green-100 text-green-800 border-green-200';
-                      if (slot.unavail === 1) bgColor = isDarkMode ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30' : 'bg-yellow-100 text-yellow-800 border-yellow-200';
-                      if (slot.unavail >= 2) bgColor = isDarkMode ? 'bg-red-500/20 text-red-300 border-red-500/30' : 'bg-red-100 text-red-800 border-red-200';
+                      const isAllAvailable = slot.avail === slot.total;
+                      const isPartialAvailable = !isAllAvailable && slot.avail >= 2;
+
+                      let bgColor = isDarkMode
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                        : 'bg-sky-100 text-sky-800 border-sky-200';
+                      if (isAllAvailable) {
+                        bgColor = isDarkMode
+                          ? 'bg-green-500/20 text-green-300 border-green-500/30'
+                          : 'bg-green-100 text-green-800 border-green-200';
+                      } else if (isPartialAvailable) {
+                        bgColor = isDarkMode
+                          ? 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
+                          : 'bg-yellow-100 text-yellow-800 border-yellow-200';
+                      }
 
                       return (
-                        <div key={sIdx} className={`p-1.5 rounded-md border text-[10px] flex justify-between items-center ${bgColor}`}>
+                        <div
+                          key={sIdx}
+                          title={slot.names.join(', ')}
+                          className={`p-1.5 rounded-md border text-[10px] flex justify-between items-center ${bgColor}`}
+                        >
                           <span className="font-semibold tracking-tighter">{slot.timeStr}</span>
-                          <span className="font-bold opacity-90">{slot.unavail === 0 ? '전원' : `${slot.unavail}명 불가`}</span>
+                          <span className="font-bold opacity-90">
+                            {isAllAvailable ? '전원 가능' : `${slot.avail}/${slot.total}명 가능`}
+                          </span>
                         </div>
                       );
                     })
