@@ -3,7 +3,11 @@ import moment from 'moment';
 
 export default function GroupSchedule({ isDarkMode }) {
   const [members, setMembers] = useState([
-    { id: 1, name: '참여자 1', text: '가능: 13-18시\n불가능: 12/20 전체' },
+    {
+      id: 1,
+      name: '참여자 1',
+      text: '월: 18시 이후\n화: 17시 이후\n수: 18시 이후\n목: 17시 이후\n금: 13-17시 가능\n\n12/18 불가능\n12/23 13-17 가능',
+    },
     { id: 2, name: '참여자 2', text: '15시 이후 가능\n12/18 불가능' },
   ]);
 
@@ -30,6 +34,34 @@ export default function GroupSchedule({ isDarkMode }) {
     setMembers(members.map((m) => (m.id === id ? { ...m, [field]: value } : m)));
   };
 
+  const matchTimeInLine = (line, hour) => {
+    if (line.includes('전체') || line.includes('종일') || line.includes('하루종일')) {
+      return true;
+    }
+
+    const afterMatch = line.match(/(\d{1,2})\s*시?\s*이후/);
+    if (afterMatch && hour >= parseInt(afterMatch[1], 10)) {
+      return true;
+    }
+
+    const beforeMatch = line.match(/(\d{1,2})\s*시?\s*이전/);
+    if (beforeMatch && hour < parseInt(beforeMatch[1], 10)) {
+      return true;
+    }
+
+    const rangeMatch = line.match(/(\d{1,2})\s*시?\s*[-~]\s*(\d{1,2})\s*시?/);
+    if (rangeMatch) {
+      const startH = parseInt(rangeMatch[1], 10);
+      const endH = parseInt(rangeMatch[2], 10);
+      if (hour >= startH && hour < endH) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  // 날짜 자체를 false로 잠그지 않고, 해당 날짜/시간에 참여자가 참석 가능한지(true/false)만 반환
   const checkMemberAvailability = (memberText, dateObj, hour) => {
     const lines = memberText
       .split('\n')
@@ -42,97 +74,89 @@ export default function GroupSchedule({ isDarkMode }) {
     const date = dateObj.date();
     const dayOfWeekStr = ['일', '월', '화', '수', '목', '금', '토'][dateObj.day()];
 
-    const hasPositiveRule = lines.some(
-      (l) => l.includes('가능') && !l.includes('불가능') && !l.includes('불가')
-    );
+    const hasAvailRule = lines.some((l) => {
+      const isUnavail = l.includes('불가능') || l.includes('불가');
+      return (
+        !isUnavail &&
+        (l.includes('가능') ||
+          matchTimeInLine(l, hour) ||
+          /(\d{1,2})\s*시?\s*(이후|이전)|(\d{1,2})\s*시?\s*[-~]\s*(\d{1,2})\s*시?/.test(l))
+      );
+    });
 
-    let isAvailable = hasPositiveRule ? false : true;
-    let blockedForWholeDay = false;
+    let isAvailable = hasAvailRule ? false : true;
+    let specificDateOverride = null;
 
     lines.forEach((line) => {
       const isUnavailLine = line.includes('불가능') || line.includes('불가');
-      const isAvailLine = line.includes('가능') && !isUnavailLine;
-
-      let dateMatches = false;
       const monthDateMatch = line.match(/(\d{1,2})\s*[\/.-]\s*(\d{1,2})/);
-      const dateOnlyMatch = line.match(/(\d{1,2})\s*일/);
-      const hasDayOfWeek = ['월', '화', '수', '목', '금', '토', '일'].some((d) =>
-        line.replace(/\d+\s*일/g, '').includes(d)
-      );
-
-      if (monthDateMatch) {
-        if (
-          parseInt(monthDateMatch[1], 10) === month &&
-          parseInt(monthDateMatch[2], 10) === date
-        ) {
-          dateMatches = true;
-        }
-      } else if (dateOnlyMatch) {
-        if (parseInt(dateOnlyMatch[1], 10) === date) {
-          dateMatches = true;
-        }
-      } else if (hasDayOfWeek) {
-        if (line.replace(/\d+\s*일/g, '').includes(dayOfWeekStr)) {
-          dateMatches = true;
-        }
-      } else {
-        dateMatches = true;
-      }
-
-      if (!dateMatches) return;
-
-      let timeMatches = false;
+      const dateOnlyMatch = !monthDateMatch ? line.match(/(\d{1,2})\s*일/) : null;
       const hasExplicitTime =
         line.includes('전체') ||
         line.includes('종일') ||
         line.includes('하루종일') ||
-        /(\d{1,2})\s*시?\s*이후/.test(line) ||
-        /(\d{1,2})\s*시?\s*이전/.test(line) ||
+        /(\d{1,2})\s*시?\s*(이후|이전)/.test(line) ||
         /(\d{1,2})\s*시?\s*[-~]\s*(\d{1,2})\s*시?/.test(line);
 
-      if (line.includes('전체') || line.includes('종일') || line.includes('하루종일')) {
-        timeMatches = true;
-      }
+      // 1. 특정 날짜(MM/DD 또는 D일)가 적힌 줄 처리
+      if (monthDateMatch || dateOnlyMatch) {
+        const targetMonth = monthDateMatch ? parseInt(monthDateMatch[1], 10) : month;
+        const targetDate = monthDateMatch
+          ? parseInt(monthDateMatch[2], 10)
+          : parseInt(dateOnlyMatch[1], 10);
 
-      const afterMatch = line.match(/(\d{1,2})\s*시?\s*이후/);
-      if (afterMatch && hour >= parseInt(afterMatch[1], 10)) {
-        timeMatches = true;
-      }
-
-      const beforeMatch = line.match(/(\d{1,2})\s*시?\s*이전/);
-      if (beforeMatch && hour < parseInt(beforeMatch[1], 10)) {
-        timeMatches = true;
-      }
-
-      const rangeMatch = line.match(/(\d{1,2})\s*시?\s*[-~]\s*(\d{1,2})\s*시?/);
-      if (rangeMatch) {
-        const startH = parseInt(rangeMatch[1], 10);
-        const endH = parseInt(rangeMatch[2], 10);
-        if (hour >= startH && hour < endH) {
-          timeMatches = true;
+        if (targetMonth === month && targetDate === date) {
+          if (isUnavailLine && (!hasExplicitTime || line.includes('전체'))) {
+            specificDateOverride = false;
+          } else if (hasExplicitTime) {
+            const hitTime = matchTimeInLine(line, hour);
+            if (isUnavailLine) {
+              if (hitTime) specificDateOverride = false;
+            } else {
+              specificDateOverride = hitTime;
+            }
+          } else {
+            specificDateOverride = !isUnavailLine;
+          }
         }
+        return;
       }
 
-      if (!hasExplicitTime) {
-        timeMatches = true;
-      }
+      // 2. 요일(월~일)이 적힌 줄 처리
+      const lineWithoutDayNum = line.replace(/\d+\s*일/g, '');
+      const hasDay = ['월', '화', '수', '목', '금', '토', '일'].some((d) =>
+        lineWithoutDayNum.includes(d)
+      );
 
-      if (isUnavailLine && !hasExplicitTime && (monthDateMatch || dateOnlyMatch || hasDayOfWeek)) {
-        blockedForWholeDay = true;
-      }
+      if (hasDay) {
+        if (!lineWithoutDayNum.includes(dayOfWeekStr)) return;
 
-      if (timeMatches) {
-        if (isUnavailLine) {
-          isAvailable = false;
-        } else if (isAvailLine) {
-          isAvailable = true;
+        if (!hasExplicitTime) {
+          if (isUnavailLine) isAvailable = false;
+          else if (line.includes('가능')) isAvailable = true;
         } else {
-          isAvailable = false;
+          const hitTime = matchTimeInLine(line, hour);
+          if (isUnavailLine) {
+            if (hitTime) isAvailable = false;
+          } else {
+            if (hitTime) isAvailable = true;
+          }
+        }
+        return;
+      }
+
+      // 3. 날짜/요일 없이 시간 조건만 적힌 줄 처리
+      if (hasExplicitTime) {
+        const hitTime = matchTimeInLine(line, hour);
+        if (isUnavailLine) {
+          if (hitTime) isAvailable = false;
+        } else {
+          if (hitTime) isAvailable = true;
         }
       }
     });
 
-    if (blockedForWholeDay) return false;
+    if (specificDateOverride !== null) return specificDateOverride;
     return isAvailable;
   };
 
@@ -188,7 +212,7 @@ export default function GroupSchedule({ isDarkMode }) {
           <div>
             <h2 className={`text-2xl font-extrabold mb-1 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>그룹 멤버 일정 입력 (최대 8명)</h2>
             <p className={`text-sm ${isDarkMode ? 'text-slate-300' : 'text-slate-500'}`}>
-              한 칸 안에 '가능: 12/15 13-18시', '불가능: 화 15시 이후'처럼 동시에 적으시면 참여자 기준으로 자동 분석됩니다.
+              날짜를 막지 않고 참여자별 가능 인원(N/M명 가능)을 기준으로 최적의 날을 찾을 수 있습니다.
             </p>
           </div>
           <button onClick={addMember} className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-all shadow-md shadow-blue-600/30">
@@ -204,8 +228,8 @@ export default function GroupSchedule({ isDarkMode }) {
                   className={`font-bold text-sm bg-transparent border-b border-transparent focus:border-blue-500 focus:outline-none w-2/3 pb-1 ${isDarkMode ? 'text-white' : 'text-slate-800'}`} />
                 <button onClick={() => removeMember(m.id)} className="text-xs font-semibold text-red-400 hover:text-red-500">삭제</button>
               </div>
-              <textarea value={m.text} onChange={(e) => updateMember(m.id, 'text', e.target.value)} placeholder={`예시:\n가능: 월 13-17시\n불가능: 12/20 전체\n18시 이후 가능`}
-                className={`w-full h-32 p-3 rounded-lg text-sm leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${isDarkMode ? 'bg-slate-800 text-slate-100 placeholder-slate-500' : 'bg-white text-slate-600 placeholder-slate-400'}`} />
+              <textarea value={m.text} onChange={(e) => updateMember(m.id, 'text', e.target.value)} placeholder={'예시:\n월: 18시 이후\n금: 13-17시 가능\n12/18 불가능\n12/23 13-17 가능'}
+                className={`w-full h-36 p-3 rounded-lg text-sm leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${isDarkMode ? 'bg-slate-800 text-slate-100 placeholder-slate-500' : 'bg-white text-slate-600 placeholder-slate-400'}`} />
             </div>
           ))}
         </div>
